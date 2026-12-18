@@ -3,7 +3,9 @@ from __future__ import annotations
 
 from contextlib import closing
 from dataclasses import dataclass
-from math import fsum, isfinite
+from math import fsum, isclose, isfinite
+import operator
+import re
 from pathlib import Path
 import sqlite3
 from typing import Mapping
@@ -50,6 +52,25 @@ def profile(values: Mapping[str, float] | None = None) -> dict[str, float]:
     return result
 
 
+def normalize_record_profile(values: Mapping[str, float]) -> dict[str, float]:
+    """Ustal średnią 0.5 przy zachowaniu zakresu [0,1] i kolejności nastrojów.
+
+    Nadmiar skalujemy względem zera, niedobór względem jedynki.
+    Operacja nie zmienia surowego profilu ani danych zapisanych w SQLite.
+    """
+    p = profile(values)
+    count = len(p)
+    target = 0.5 * count
+    total = fsum(p.values())
+    if isclose(total, target, rel_tol=0.0, abs_tol=1e-12):
+        return p
+    if total > target:
+        scale = target / total
+        return {key: value * scale for key, value in p.items()}
+    scale = (count - target) / (count - total)
+    return {key: 1.0 - (1.0 - value) * scale for key, value in p.items()}
+
+
 def normalized_score(expected: Mapping[str, float], actual: Mapping[str, float]) -> float:
     """D = sum((1-|O-R|)*O)/sum(O). O=0 oznacza brak preferencji."""
     o, r = profile(expected), profile(actual)
@@ -61,8 +82,11 @@ def normalized_score(expected: Mapping[str, float], actual: Mapping[str, float])
 
 
 def dominant_moods(values: Mapping[str, float], limit: int = 3) -> list[tuple[Mood, float]]:
-    p = profile(values)
-    return sorted(((m, p[m.key]) for m in MOODS if p[m.key] > 0.0),
+    raw = profile(values)
+    p = normalize_record_profile(raw)
+    # Wartość zerowa w zapisie nie oznacza przypisanego nastroju, nawet jeśli
+    # po normalizacji otrzymuje dodatnią wartość bazową.
+    return sorted(((m, p[m.key]) for m in MOODS if raw[m.key] > 0.0),
                   key=lambda item: (-item[1], item[0].level))[:limit]
 
 
@@ -90,6 +114,39 @@ class Record:
     moods: dict[str, float]
     created_at: str
     updated_at: str
+
+    @property
+    def comparison_moods(self) -> dict[str, float]:
+        return normalize_record_profile(self.moods)
+
+
+_FILTER_OPERATORS = {">=": operator.ge, "<=": operator.le, ">": operator.gt,
+                     "<": operator.lt, "=": operator.eq, "==": operator.eq}
+
+
+def record_matches_filter(record: Record, phrase: str) -> bool:
+    """Filtr tekstowy i opcjonalne porównanie znormalizowanej siły, np. Pokój >= 0.7."""
+    phrase = phrase.strip().casefold()
+    if not phrase:
+        return True
+    condition = re.fullmatch(r"(.+?)\s*(>=|<=|==|=|>|<)\s*(\d+(?:[.,]\d+)?)", phrase)
+    if condition:
+        mood_name, op, threshold = condition.groups()
+        mood = next((m for m in MOODS if mood_name.strip() in (m.label.casefold(), m.key)), None)
+        if mood is not None:
+            value = float(threshold.replace(',', '.'))
+            if not 0.0 <= value <= 1.0:
+                return False
+            actual = record.comparison_moods[mood.key]
+            if op in ('=', '=='):
+                return isclose(actual, value, rel_tol=0.0, abs_tol=1e-12)
+            if op in ('>=', '<=') and isclose(actual, value, rel_tol=0.0, abs_tol=1e-12):
+                return True
+            return _FILTER_OPERATORS[op](actual, value)
+    # Wyszukiwanie po samej nazwie nastroju nadal wymaga, by był przypisany
+    # w surowym profilu. Normalizacja nie powinna nagle dopasowywać wszystkich rekordów.
+    return (phrase in record.name.casefold() or phrase in record.url.casefold()
+            or any(record.moods[m.key] > 0.0 and phrase in m.label.casefold() for m in MOODS))
 
 
 class Database:
@@ -180,5 +237,5 @@ def rank_records(expected: Mapping[str, float], records: list[Record]) -> list[t
     expected = profile(expected)
     if not any(expected.values()):
         raise ValueError('Ustaw przynajmniej jeden oczekiwany nastrój powyżej 0.0.')
-    ranked = [(r, normalized_score(expected, r.moods)) for r in records]
+    ranked = [(r, normalized_score(expected, r.comparison_moods)) for r in records]
     return sorted(ranked, key=lambda pair: (-pair[1], pair[0].name.casefold(), pair[0].id))

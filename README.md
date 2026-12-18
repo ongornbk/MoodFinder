@@ -35,9 +35,9 @@ Aplikacja nie wymaga klucza API, konta ani serwera SQL.
 - Zatwierdź przyciskiem **Zapisz rekord**. Dane zostaną od razu zapisane w pliku SQLite.
 - Zaznacz rekord i kliknij **Edytuj** albo kliknij dwukrotnie w nazwę rekordu. Przy edycji nastroje są początkowo posortowane malejąco; po zmianach możesz nacisnąć **Sortuj wg siły**.
 - Zaznacz rekord i kliknij **Usuń**, a następnie potwierdź operację.
-- Użyj wyszukiwarki nad tabelą, aby filtrować nazwę, URL lub dowolny przypisany nastrój o sile większej od zera.
+- Użyj wyszukiwarki nad tabelą, aby filtrować nazwę, URL lub przypisany nastrój. Filtry liczbowe, np. `Pokój >= 0.7`, `Miłość < 0.5` lub `Radość = 0.5`, odnoszą się do wartości znormalizowanych.
 - Wybierz pole i kierunek sortowania (np. Pokój, malejąco).
-- W tabeli każdy rekord prezentuje TOP 3 nastrojów, a nie wszystkie 17. Remisy rozstrzygane są kolejnością mapy; zera są pomijane, więc rekord może pokazać mniej niż trzy nastroje.
+- W tabeli każdy rekord prezentuje TOP 3 nastrojów, a nie wszystkie 17. TOP 3 pokazuje wartości znormalizowane; remisy rozstrzygane są kolejnością mapy, a nastroje nieprzypisane w surowym profilu są pomijane.
 - Kliknięcie URL otwiera domyślną przeglądarkę.
 
 ### Wyszukiwarka
@@ -49,7 +49,15 @@ Aplikacja nie wymaga klucza API, konta ani serwera SQL.
 
 ## Algorytm
 
-W przypadku każdego z 17 nastrojów obliczamy różnicę bezwzględną między siłą oczekiwaną `O[i]` a siłą rekordu `R[i]`, odejmujemy różnicę od 1.0, mnożymy przez siłę oczekiwaną i sumujemy wyniki. Następnie normalizujemy:
+### Normalizacja profili rekordów
+
+Przy wyszukiwaniu, sortowaniu według nastroju, filtrach liczbowych i wyświetlaniu TOP 3 używamy znormalizowanych sił. Ich suma to `0.5 * liczba_nastrojow`, czyli 8.5 dla 17 nastrojów. Surowe wartości z formularza nadal są zapisywane bez zmian i wyświetlane podczas edycji. Oczekiwany profil w wyszukiwarce nie podlega tej normalizacji.
+
+Dla `n` nastrojów i sumy ich pierwotnych sił `S` przyjmujemy `T = 0.5 * n`. Gdy `S > T`, mnożymy każdą wartość przez `T/S`. Gdy `S < T`, stosujemy `1 - (1 - R[i]) * (n - T)/(n - S)`. Przy `S = T` profil pozostaje identyczny. Dzięki temu wartości pozostają w `[0.0, 1.0]`, suma wynosi `T` (z dokładnością arytmetyki zmiennoprzecinkowej), a kolejność nastrojów jest zachowana. Profile całkowicie zerowe lub jednolite odpowiadają neutralnej średniej 0.5. Samo tekstowe wyszukiwanie nazwy nastroju i TOP 3 nadal pomijają nastroje o surowej wartości 0.0.
+
+### Dopasowanie
+
+W przypadku każdego z 17 nastrojów obliczamy różnicę bezwzględną między siłą oczekiwaną `O[i]` a znormalizowaną siłą rekordu `R[i]`, odejmujemy różnicę od 1.0, mnożymy przez siłę oczekiwaną i sumujemy wyniki. Następnie normalizujemy:
 
 ```
 D = sum((1.0 - abs(O[i] - R[i])) * O[i]) / sum(O[i])
@@ -69,6 +77,8 @@ Tabele:
 - `records`: nazwa, URL, znaczniki daty utworzenia i edycji;
 - `moods`: słownik 17 atrybutów;
 - `record_moods`: wartości atrybutów poszczególnych rekordów (`REAL`, zakres 0.0–1.0).
+
+`database.db` nie jest ignorowany przez Git; można go dodać do repozytorium poleceniem `git add database.db` po zamknięciu aplikacji. Inne pliki `.db`, kopie zapasowe i dzienniki SQLite pozostają ignorowane. Ponieważ repozytorium jest publiczne, commituj tylko bazę, której zawartość chcesz publicznie udostępnić. Git nie synchronizuje jej automatycznie po każdym zapisie. Gdy pracujesz na różnych komputerach, aktualizuj i commituj bazę osobno; plik binarny SQLite nie jest wygodny do scalania konfliktów.
 
 Przycisk **Kopia bazy** tworzy spójną kopię pliku SQLite. Aby odzyskać dane, zamknij aplikację i zastąp `database.db` kopią (najpierw zachowaj bieżący plik) lub uruchom kopię jako osobną bazę:
 
@@ -92,4 +102,4 @@ python -m unittest -v test_core
 python -m unittest -v test_gui
 ```
 
-W czasie przygotowania projektu wykonano 12 testów rdzenia oraz 2 testy GUI w trybie offscreen (Python 3.12, PySide6 6.12.1, Linux). Test otwierania URL weryfikuje przekazanie poprawnego URL do funkcji otwierającej, bez rzeczywistego uruchamiania przeglądarki. Nie wykonano testu na fizycznym komputerze z Windows. Projekt dostarczony jako kod Pythona, bez skompilowanego pliku EXE.
+W czasie przygotowania projektu wykonano 15 testów rdzenia oraz 3 testy GUI w trybie offscreen (Python 3.12, PySide6 6.12.1, Linux). Test otwierania URL weryfikuje przekazanie poprawnego URL do funkcji otwierającej, bez rzeczywistego uruchamiania przeglądarki. Nie wykonano testu na fizycznym komputerze z Windows. Projekt dostarczony jako kod Pythona, bez skompilowanego pliku EXE.
