@@ -1,13 +1,39 @@
 import math
+import random
 from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
 
-from core import Database, MOODS, dominant_moods, normalized_score, profile, rank_records
+from core import Database, MOODS, dominant_moods, normalize_record_profile, normalized_score, profile, rank_records, record_matches_filter
 
 
 class MatchingTests(unittest.TestCase):
+    def test_normalization_bounds_target_and_idempotence(self):
+        rng = random.Random(42)
+        candidates = [{}, {'peace': 1.0}, {m.key: 1.0 for m in MOODS},
+                      {m.key: .5 for m in MOODS}]
+        candidates += [{m.key: rng.random() for m in MOODS} for _ in range(100)]
+        for original in candidates:
+            with self.subTest(original=original):
+                snapshot = original.copy()
+                result = normalize_record_profile(original)
+                self.assertEqual(original, snapshot)
+                self.assertAlmostEqual(math.fsum(result.values()), 0.5 * len(MOODS), places=11)
+                self.assertTrue(all(0.0 <= v <= 1.0 for v in result.values()))
+                self.assertEqual(result, normalize_record_profile(result))
+                raw = profile(original)
+                self.assertEqual(sorted(raw, key=raw.get), sorted(result, key=result.get))
+
+    def test_normalize_sparse_full_and_balanced_profiles(self):
+        self.assertEqual(normalize_record_profile({}), {m.key: .5 for m in MOODS})
+        self.assertEqual(normalize_record_profile({m.key: 1 for m in MOODS}), {m.key: .5 for m in MOODS})
+        p = normalize_record_profile({'peace': 1.0})
+        self.assertEqual(p['peace'], 1.0)
+        self.assertAlmostEqual(p['joy'], 7.5 / 16)
+        already = profile({'peace': 1.0, **{m.key: .46875 for m in MOODS if m.key != 'peace'}})
+        self.assertEqual(normalize_record_profile(already), already)
+
     def test_formula(self):
         expected = {'peace': .9, 'joy': .6, 'love': .3}
         actual = {'peace': .8, 'joy': .4, 'love': .7}
@@ -36,6 +62,8 @@ class MatchingTests(unittest.TestCase):
         top = dominant_moods({'peace': 0.95, 'joy': 0.8, 'love': 0.8, 'anger': 0.1})
         self.assertEqual([m.key for m,v in top], ['peace','love','joy'])
         self.assertEqual(dominant_moods({}), [])
+        raw = {'peace': .95, 'joy': .8, 'love': .8, 'anger': .1}
+        self.assertAlmostEqual(top[0][1], normalize_record_profile(raw)['peace'])
 
 
 class DatabaseTests(unittest.TestCase):
@@ -88,7 +116,22 @@ class DatabaseTests(unittest.TestCase):
         self.db.save('Lepszy','https://example.com/high', {'peace':.9})
         result = rank_records({'peace':1}, self.db.all_records())
         self.assertEqual([r.name for r,s in result], ['Lepszy','Słabszy'])
-        self.assertAlmostEqual(result[0][1], .9)
+        self.assertAlmostEqual(result[0][1], normalize_record_profile({'peace': .9})['peace'])
+
+    def test_normalization_changes_ranking_and_numeric_filter_without_mutating_sql(self):
+        high_raw = {m.key: .8 for m in MOODS}
+        self.db.save('Wysokie surowe', 'https://example.com/high', high_raw)
+        self.db.save('Spokój', 'https://example.com/low', {'peace': .6})
+        records = self.db.all_records()
+        ranked = rank_records({'peace': 1}, records)
+        self.assertEqual(ranked[0][0].name, 'Spokój')
+        self.assertAlmostEqual(ranked[0][1], normalize_record_profile({'peace': .6})['peace'])
+        self.assertEqual([r.name for r in records if record_matches_filter(r, 'Pokój >= 0.7')], ['Spokój'])
+        self.assertEqual([r.name for r in records if record_matches_filter(r, 'peace = 0.5')], ['Wysokie surowe'])
+        self.assertEqual([r.name for r in records if record_matches_filter(r, 'Miłość')], ['Wysokie surowe'])
+        self.assertEqual(self.db.all_records()[0].moods, high_raw)
+        self.assertEqual(self.db.all_records()[1].moods['peace'], .6)
+        self.assertEqual(self.db.all_records()[1].moods['joy'], 0.0)
 
     def test_backup(self):
         self.db.save('Test', 'https://example.com', {'joy':.8})

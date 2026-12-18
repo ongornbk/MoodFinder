@@ -20,7 +20,7 @@ try:
 except ImportError:
     raise SystemExit('Brak PySide6. Zainstaluj zależności: python -m pip install -r requirements.txt')
 
-from core import Database, MOODS, Record, dominant_moods, profile, rank_records, validate_record
+from core import Database, MOODS, Record, dominant_moods, profile, rank_records, record_matches_filter, validate_record
 
 APP_NAME = 'MoodFinder'
 BASE_DIR = Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent
@@ -252,7 +252,7 @@ class RecordDialog(QDialog):
         self.editor = MoodEditor(record.moods if record else None, sort_by_strength=bool(record))
         top.addWidget(button('Sortuj wg siły', lambda: self.editor.reorder(True)))
         mood_layout.addLayout(top)
-        mood_layout.addWidget(label('Niezależne wartości 0.0–1.0. Nie muszą sumować się do 1.0.', 'sub'))
+        mood_layout.addWidget(label('Wartości surowe 0.0–1.0; przy porównaniu średnia wyniesie 0.5.', 'sub'))
         mood_layout.addWidget(self.editor, 1)
         layout.addWidget(mood_panel, 1)
         footer = QHBoxLayout()
@@ -456,7 +456,8 @@ class DatabasePage(QWidget):
         body_layout.addLayout(header)
         controls = QHBoxLayout()
         self.filter = QLineEdit()
-        self.filter.setPlaceholderText('Szukaj nazwy, URL lub nastroju…')
+        self.filter.setPlaceholderText('Szukaj nazwy, URL, nastroju lub np. Pokój >= 0.7…')
+        self.filter.setToolTip('Filtr liczbowy używa znormalizowanej siły, np. Pokój >= 0.7')
         self.filter.setClearButtonEnabled(True)
         self.filter.setAccessibleName('Wyszukiwanie w bazie')
         controls.addWidget(self.filter, 1)
@@ -504,7 +505,7 @@ class DatabasePage(QWidget):
         footer.addWidget(self.edit_btn)
         footer.addWidget(self.delete_btn)
         footer.addStretch()
-        footer.addWidget(label('TOP 3: malejąco wg siły • zera są pomijane', 'sub'))
+        footer.addWidget(label('TOP 3: znormalizowane siły • pominięto nieprzypisane', 'sub'))
         body_layout.addLayout(footer)
         self.filter.textChanged.connect(self.render)
         self.sort_field.currentIndexChanged.connect(self.sort_changed)
@@ -548,16 +549,15 @@ class DatabasePage(QWidget):
         if select_id is None:
             select_id = self.selected_id()
         phrase = self.filter.text().strip().casefold()
-        visible = [r for r in self.records if not phrase or phrase in r.name.casefold() or phrase in r.url.casefold()
-                   or any(r.moods[m.key] > 0 and phrase in m.label.casefold() for m in MOODS)]
+        visible = [r for r in self.records if record_matches_filter(r, phrase)]
         key = self.sort_field.currentData()
         if key == 'name':
             sort_key = lambda r: r.name.casefold()
         elif key == 'top':
-            sort_key = lambda r: max(r.moods.values())
+            sort_key = lambda r: max(r.comparison_moods.values())
         elif key.startswith('mood:'):
             mood_key = key.split(':', 1)[1]
-            sort_key = lambda r: r.moods[mood_key]
+            sort_key = lambda r: r.comparison_moods[mood_key]
         else:
             sort_key = lambda r: getattr(r, key)
         visible.sort(key=lambda r: (r.name.casefold(), r.id))

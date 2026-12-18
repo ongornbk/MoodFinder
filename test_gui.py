@@ -90,6 +90,23 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(page.table.rowCount(), 1)
         self.assertEqual(len(self.db.all_records()), 1)
 
+    def test_normalized_sort_filter_and_top3(self):
+        from core import MOODS, normalize_record_profile
+        self.db.save('Wysokie surowe', 'https://example.com/high', {m.key: .8 for m in MOODS})
+        self.db.save('Spokój', 'https://example.com/low', {'peace': .6})
+        page = self.window.db_page
+        page.reload()
+        page.sort_field.setCurrentIndex(page.sort_field.findData('mood:peace'))
+        self.assertEqual(page.table.item(0, 0).text(), 'Spokój')
+        strength = normalize_record_profile({'peace': .6})['peace']
+        self.assertEqual(page.table.item(0, 2).text(), f'Pokój  {strength:.2f}')
+        page.filter.setText('Pokój >= 0.7')
+        self.assertEqual(page.table.rowCount(), 1)
+        self.assertEqual(page.table.item(0, 0).text(), 'Spokój')
+        page.filter.setText('Miłość')
+        self.assertEqual(page.table.rowCount(), 1)
+        self.assertEqual(page.table.item(0, 0).text(), 'Wysokie surowe')
+
     def test_search_zero_and_empty_db(self):
         search = self.window.search_page
         search.search()
