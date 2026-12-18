@@ -334,8 +334,8 @@ class SearchPage(QWidget):
         self.page.addWidget(self.splitter, 1)
         left, left_layout = panel()
         left.setMinimumWidth(330)
-        left_layout.addWidget(label('Szukany profil', 'heading'))
-        note = label('Ustaw oczekiwane siły nastrojów. 0.0 = bez preferencji.', 'sub')
+        left_layout.addWidget(label('Wagi preferencji', 'heading'))
+        note = label('Ustaw względną ważność nastrojów. 0.0 = bez preferencji.', 'sub')
         note.setWordWrap(True)
         left_layout.addWidget(note)
         self.editor = MoodEditor()
@@ -399,7 +399,7 @@ class SearchPage(QWidget):
             self.last_expected = None
             self.result_count.setText('—')
             self.hint.setText('Dopasowanie malejąco • kliknij URL, aby go otworzyć')
-            self.show_empty('Ustaw przynajmniej jeden oczekiwany nastrój powyżej 0.0.')
+            self.show_empty('Ustaw przynajmniej jedną wagę nastroju powyżej 0.0.')
             return
         self.last_expected = expected
         self.refresh()
@@ -408,7 +408,8 @@ class SearchPage(QWidget):
         if self.last_expected is None:
             return
         try:
-            results = rank_records(self.last_expected, self.database.all_records())
+            records = self.database.all_records()
+            results = rank_records(self.last_expected, records)
         except (sqlite3.Error, ValueError) as exc:
             self.result_count.setText('—')
             self.show_empty(f'Nie udało się wyszukać rekordów: {exc}')
@@ -418,9 +419,15 @@ class SearchPage(QWidget):
             self.hint.setText('Dopasowanie malejąco • kliknij URL, aby go otworzyć')
         else:
             self.hint.setText('Wyniki ostatniego wyszukiwania — kliknij OK, aby przeliczyć zmieniony profil.')
+        skipped = len(records) - len(results)
+        if skipped:
+            self.hint.setText(f'{self.hint.text()} • Bez ocen: {skipped} (pominięto)')
         self.clear_results()
         if not results:
-            self.show_empty('Baza jest pusta. Dodaj pierwszy rekord w zakładce Baza danych.')
+            if records:
+                self.show_empty('Brak ocenionych rekordów. Uzupełnij nastroje w zakładce Baza danych.')
+            else:
+                self.show_empty('Baza jest pusta. Dodaj pierwszy rekord w zakładce Baza danych.')
             return
         for record, score in results:
             self.result_layout.addWidget(ResultCard(record, score))
