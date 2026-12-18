@@ -1,0 +1,67 @@
+{
+  "seed": 20261219,
+  "records": 600,
+  "dimensions": 17,
+  "results": {
+    "jeden_atrybut": {
+      "stary_L1": {
+        "queries": 17,
+        "exact_rankings": 0,
+        "mean_top10_overlap": 0.0,
+        "mean_spearman": -0.9996515219078222,
+        "max_score_difference": 0.8000000000000002
+      },
+      "srednia_wazona": {
+        "queries": 17,
+        "exact_rankings": 17,
+        "mean_top10_overlap": 1.0,
+        "mean_spearman": 1.0,
+        "max_score_difference": 1.1102230246251565e-16
+      },
+      "cosinus": {
+        "queries": 17,
+        "exact_rankings": 17,
+        "mean_top10_overlap": 1.0,
+        "mean_spearman": 1.0,
+        "max_score_difference": 1.1102230246251565e-16
+      }
+    },
+    "wiele_atrybutow": {
+      "stary_L1": {
+        "queries": 100,
+        "exact_rankings": 0,
+        "mean_top10_overlap": 0.0,
+        "mean_spearman": -0.7086486406906686,
+        "max_score_difference": 0.791051145878441
+      },
+      "srednia_wazona": {
+        "queries": 100,
+        "exact_rankings": 100,
+        "mean_top10_overlap": 1.0,
+        "mean_spearman": 1.0,
+        "max_score_difference": 3.3306690738754696e-16
+      },
+      "cosinus": {
+        "queries": 100,
+        "exact_rankings": 100,
+        "mean_top10_overlap": 1.0,
+        "mean_spearman": 1.0,
+        "max_score_difference": 2.7755575615628914e-16
+      }
+    }
+  },
+  "cosine_counterexample": {
+    "A": {
+      "weight": 0.8,
+      "cosine": 0.3837636743425026
+    },
+    "B": {
+      "weight": 0.9,
+      "cosine": 0.3148701428435938
+    }
+  },
+  "normalization_example": {
+    "sparse_0.25": 0.6194029850746269,
+    "uniform_0.8": 0.49999999999999994
+  }
+}
