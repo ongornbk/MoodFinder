@@ -42,10 +42,10 @@ Aplikacja nie wymaga klucza API, konta ani serwera SQL.
 
 ### Wyszukiwarka
 
-- Ustaw oczekiwane siły, np. Pokój 0.90, Radość 0.60, Miłość 0.30. Wartości można wpisać bezpośrednio w pola liczbowe albo ustawić suwakami.
-- Kliknij **OK — wyszukaj**. Program oblicza dopasowanie wszystkich rekordów i sortuje je od najwyższego wyniku. Nie stosuje minimalnego progu, dlatego pokazuje także słabo dopasowane rekordy.
+- Ustaw względne wagi preferencji, np. Pokój 0.90, Radość 0.60, Miłość 0.30. Wartości można wpisać bezpośrednio w pola liczbowe albo ustawić suwakami. Liczą się ich proporcje, nie bezwzględna wysokość.
+- Kliknij **OK — wyszukaj**. Program oblicza dopasowanie ocenionych rekordów i sortuje je od najwyższego wyniku. Nie stosuje minimalnego progu, dlatego pokazuje także słabo dopasowane rekordy. Rekordy z samymi zerami w surowym profilu są pomijane, dopóki nie uzupełnisz ich ocen.
 - Każdy wynik pokazuje nazwę, klikalny URL, TOP 3 nastrojów, liczbę od 0.0 do 1.0 i pomocniczo procent dopasowania.
-- Kliknij **Reset**, aby wyzerować poszukiwany profil i wyczyścić wyniki.
+- Kliknij **Reset**, aby wyzerować wagi preferencji i wyczyścić wyniki.
 
 ## Algorytm
 
@@ -53,21 +53,26 @@ Aplikacja nie wymaga klucza API, konta ani serwera SQL.
 
 Przy wyszukiwaniu, sortowaniu według nastroju, filtrach liczbowych i wyświetlaniu TOP 3 używamy znormalizowanych sił. Ich suma to `0.5 * liczba_nastrojow`, czyli 8.5 dla 17 nastrojów. Surowe wartości z formularza nadal są zapisywane bez zmian i wyświetlane podczas edycji. Oczekiwany profil w wyszukiwarce nie podlega tej normalizacji.
 
-Dla `n` nastrojów i sumy ich pierwotnych sił `S` przyjmujemy `T = 0.5 * n`. Gdy `S > T`, mnożymy każdą wartość przez `T/S`. Gdy `S < T`, stosujemy `1 - (1 - R[i]) * (n - T)/(n - S)`. Przy `S = T` profil pozostaje identyczny. Dzięki temu wartości pozostają w `[0.0, 1.0]`, suma wynosi `T` (z dokładnością arytmetyki zmiennoprzecinkowej), a kolejność nastrojów jest zachowana. Profile całkowicie zerowe lub jednolite odpowiadają neutralnej średniej 0.5. Samo tekstowe wyszukiwanie nazwy nastroju i TOP 3 nadal pomijają nastroje o surowej wartości 0.0.
+Dla `n` nastrojów i sumy ich pierwotnych sił `S` przyjmujemy `T = 0.5 * n`. Gdy `S > T`, mnożymy każdą wartość przez `T/S`. Gdy `S < T`, stosujemy `1 - (1 - R[i]) * (n - T)/(n - S)`. Przy `S = T` profil pozostaje identyczny. Dzięki temu wartości pozostają w `[0.0, 1.0]`, suma wynosi `T` (z dokładnością arytmetyki zmiennoprzecinkowej), a kolejność nastrojów jest zachowana. Profile jednolite odpowiadają neutralnej średniej 0.5. Profil całkowicie zerowy również normalizuje się do 0.5, jednak w rankingu preferencji traktujemy go jako brak ocen i pomijamy. Nie zmieniamy sposobu filtrowania i sortowania tabeli bazy danych. Tekstowe wyszukiwanie nazwy nastroju i TOP 3 nadal pomijają nastroje o surowej wartości 0.0.
 
 ### Dopasowanie
 
-W przypadku każdego z 17 nastrojów obliczamy różnicę bezwzględną między siłą oczekiwaną `O[i]` a znormalizowaną siłą rekordu `R[i]`, odejmujemy różnicę od 1.0, mnożymy przez siłę oczekiwaną i sumujemy wyniki. Następnie normalizujemy:
+Punktacja to średnia ważona znormalizowanych sił rekordu `R[i]`, w której `O[i]` jest względną wagą preferencji użytkownika. Nie porównujemy już wartości suwaka z siłą rekordu jako docelową intensywnością:
 
 ```
-D = sum((1.0 - abs(O[i] - R[i])) * O[i]) / sum(O[i])
+D = sum(O[i] * R[i]) / sum(O[i])
 ```
 
 - `D` jest wartością zmiennoprzecinkową z zakresu 0.0–1.0.
+- Przy jednym wybranym nastroju wynik to dokładnie jego znormalizowana siła, niezależnie od dodatniej wagi (np. 0.10 i 0.90 dają identyczne wyniki).
+- Przy wielu nastrojach równoważne proporcje, np. (0.20, 0.10) i (0.80, 0.40), dają identyczne wagi i ranking. Proporcje dziesiętne są redukowane dokładnie przed konwersją do liczb zmiennoprzecinkowych.
+- Jednakowe dodatnie wagi wszystkich 17 nastrojów dają każdemu ocenionemu rekordowi wynik 0.5; remisy sortujemy po nazwie (bez rozróżniania wielkości liter), a następnie ID.
 - Obliczenia i sortowanie wykorzystują niezaokrąglony wynik. GUI pokazuje wynik do czterech miejsc po kropce oraz niezależnie jego reprezentację procentową.
-- Oczekiwana wartość `0.0` oznacza **brak preferencji**: nie zwiększa ani nie obniża wyniku. Wyszukiwanie przy wszystkich oczekiwanych wartościach równych zeru jest niedozwolone.
+- Waga `0.0` oznacza **brak preferencji**, a nie wykluczenie nastroju: nie zwiększa ani nie obniża wyniku. Wyszukiwanie przy wszystkich wagach równych zeru jest niedozwolone.
 - Punktacja używa wszystkich 17 atrybutów, nie tylko TOP 3. Poziomy Hawkinsa służą wyłącznie jako umowna taksonomia i kolejność przy remisie, a nie jako dodatkowe wagi. Mapa Hawkinsa nie jest naukowo zwalidowaną metodą pomiaru emocji.
 - Pole tekstowe interpretujące swobodne opisy nastroju ani mechanizm wykluczeń nastrojów nie są częścią tej wersji.
+
+Uzasadnienie, dowody własności i porównanie starej funkcji z nową: [analiza badawczo-techniczna (PDF)](docs/research/Analiza_algorytmu_MoodFinder.pdf).
 
 ## Zapis i kopie bazy
 
@@ -102,4 +107,4 @@ python -m unittest -v test_core
 python -m unittest -v test_gui
 ```
 
-W czasie przygotowania projektu wykonano 15 testów rdzenia oraz 3 testy GUI w trybie offscreen (Python 3.12, PySide6 6.12.1, Linux). Test otwierania URL weryfikuje przekazanie poprawnego URL do funkcji otwierającej, bez rzeczywistego uruchamiania przeglądarki. Nie wykonano testu na fizycznym komputerze z Windows. Projekt dostarczony jako kod Pythona, bez skompilowanego pliku EXE.
+Testy regresji sprawdzają m.in. niezmienność wyników dla wszystkich 100 dodatnich poziomów jednego suwaka, proporcjonalne wagi wielu nastrojów, remisy oraz pomijanie nieocenionych utworów. Testy GUI działają w trybie offscreen. Test otwierania URL weryfikuje przekazanie poprawnego URL do funkcji otwierającej, bez rzeczywistego uruchamiania przeglądarki.

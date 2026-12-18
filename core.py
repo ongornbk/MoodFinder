@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import closing
 from dataclasses import dataclass
+from fractions import Fraction
 from math import fsum, isclose, isfinite
 import operator
 import re
@@ -71,14 +72,31 @@ def normalize_record_profile(values: Mapping[str, float]) -> dict[str, float]:
     return {key: 1.0 - (1.0 - value) * scale for key, value in p.items()}
 
 
-def normalized_score(expected: Mapping[str, float], actual: Mapping[str, float]) -> float:
-    """D = sum((1-|O-R|)*O)/sum(O). O=0 oznacza brak preferencji."""
-    o, r = profile(expected), profile(actual)
-    denominator = fsum(o.values())
-    if denominator == 0.0:
-        raise ValueError('Ustaw przynajmniej jeden oczekiwany nastrój powyżej 0.0.')
-    result = fsum((1.0 - abs(o[k] - r[k])) * o[k] for k in o) / denominator
+def _preference_weights(expected: Mapping[str, float]) -> dict[str, float]:
+    """Zamień dodatnie priorytety na udziały o sumie 1.
+
+    Proporcje liczb dziesiętnych z GUI liczymy dokładnie przed konwersją
+    do float, więc np. 0.1:0.2 i 0.3:0.6 dają identyczne wagi.
+    """
+    positive = {k: Fraction(str(v)) for k, v in profile(expected).items() if v > 0.0}
+    if not positive:
+        raise ValueError('Ustaw przynajmniej jedną wagę nastroju powyżej 0.0.')
+    denominator = sum(positive.values())
+    return {k: float(v / denominator) for k, v in positive.items()}
+
+
+def _weighted_score(weights: Mapping[str, float], actual: Mapping[str, float]) -> float:
+    result = fsum(w * actual[k] for k, w in weights.items())
     return min(1.0, max(0.0, result))  # tylko ochrona przed błędem precyzji float
+
+
+def normalized_score(expected: Mapping[str, float], actual: Mapping[str, float]) -> float:
+    """D = sum(O[i]*R[i])/sum(O[i]); R to profil porównawczy.
+
+    Waga O[i]=0 pomija cechę. Zmiana skali przy stałych proporcjach
+    nie zmienia dopasowania; normalizacja rekordu odbywa się w rank_records.
+    """
+    return _weighted_score(_preference_weights(expected), profile(actual))
 
 
 def dominant_moods(values: Mapping[str, float], limit: int = 3) -> list[tuple[Mood, float]]:
@@ -234,8 +252,11 @@ class Database:
 
 
 def rank_records(expected: Mapping[str, float], records: list[Record]) -> list[tuple[Record, float]]:
-    expected = profile(expected)
-    if not any(expected.values()):
-        raise ValueError('Ustaw przynajmniej jeden oczekiwany nastrój powyżej 0.0.')
-    ranked = [(r, normalized_score(expected, r.comparison_moods)) for r in records]
+    weights = _preference_weights(expected)
+    # Przy jednakowej wadze wszystkich 17 cech wynik jest dokładnie 0.5
+    # (suma znormalizowanych sił = 8.5). Unikamy pozornych różnic
+    # wynikających z błędu zaokrąglenia normalizacji.
+    uniform = len(weights) == len(MOODS) and len(set(weights.values())) == 1
+    ranked = [(r, 0.5 if uniform else _weighted_score(weights, r.comparison_moods))
+              for r in records if any(r.moods.values())]
     return sorted(ranked, key=lambda pair: (-pair[1], pair[0].name.casefold(), pair[0].id))

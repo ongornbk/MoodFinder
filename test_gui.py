@@ -115,6 +115,37 @@ class GuiTests(unittest.TestCase):
         search.search()
         self.assertEqual(search.result_count.text(), 'Rekordy: 0')
 
+    def test_search_proportional_preferences_keep_cards_and_scores(self):
+        self.db.save('Silny pokój', 'https://example.com/high', {'peace': .9})
+        self.db.save('Słaby pokój', 'https://example.com/low', {'peace': .2})
+        self.db.save('Bez ocen', 'https://example.com/empty', {})
+        search = self.window.search_page
+
+        def find_cards(weight):
+            search.editor.rows['peace'].spin.setValue(weight)
+            search.search_btn.click()
+            return [[w.text() for w in card.findChildren(QLabel)]
+                    for card in search.result_container.findChildren(ResultCard)]
+
+        low = find_cards(.1)
+        high = find_cards(.9)
+        self.assertEqual(low, high)
+        self.assertEqual(len(high), 2)
+        self.assertIn('Silny pokój', high[0])
+        self.assertIn('Bez ocen: 1', search.hint.text())
+        self.assertEqual(search.result_count.text(), 'Rekordy: 2')
+        self.assertEqual(len(self.db.all_records()), 3)
+
+    def test_search_only_unannotated_records_has_correct_empty_message(self):
+        self.db.save('Bez ocen', 'https://example.com/empty', {})
+        search = self.window.search_page
+        search.editor.rows['joy'].spin.setValue(.5)
+        search.search_btn.click()
+        self.assertEqual(search.result_count.text(), 'Rekordy: 0')
+        self.assertEqual(search.result_container.findChildren(ResultCard), [])
+        self.assertTrue(any('Brak ocenionych rekordów' in w.text()
+                            for w in search.result_container.findChildren(QLabel)))
+
 
 if __name__ == '__main__':
     unittest.main()

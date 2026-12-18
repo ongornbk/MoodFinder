@@ -37,7 +37,28 @@ class MatchingTests(unittest.TestCase):
     def test_formula(self):
         expected = {'peace': .9, 'joy': .6, 'love': .3}
         actual = {'peace': .8, 'joy': .4, 'love': .7}
-        self.assertAlmostEqual(normalized_score(expected, actual), 1.47 / 1.8)
+        self.assertAlmostEqual(normalized_score(expected, actual), 1.17 / 1.8)
+
+    def test_single_preference_score_is_actual_strength(self):
+        for strength in (.2, .5, .8):
+            for step in range(1, 101):
+                self.assertEqual(normalized_score({'peace': step / 100},
+                                                  {'peace': strength, 'joy': 1}), strength)
+
+    def test_proportional_weights_give_identical_scores(self):
+        actual = {'peace': .8, 'joy': .4, 'love': .7}
+        baseline = normalized_score({'peace': .02, 'joy': .01}, actual)
+        for step in range(1, 51):
+            expected = {'peace': 2 * step / 100, 'joy': step / 100}
+            self.assertEqual(normalized_score(expected, actual), baseline)
+        self.assertNotEqual(normalized_score({'peace': .1, 'joy': .2}, actual), baseline)
+
+    def test_monotonicity_and_nonzero_extreme_weight(self):
+        expected = {'peace': .1, 'joy': .2}
+        x = {'peace': .1, 'joy': .5}
+        y = {'peace': .2, 'joy': .5}
+        self.assertLess(normalized_score(expected, x), normalized_score(expected, y))
+        self.assertEqual(normalized_score({'peace': 5e-324}, {'peace': .7}), .7)
 
     def test_perfect_and_opposite(self):
         self.assertEqual(normalized_score({'peace': 1}, {'peace': 1}), 1.0)
@@ -117,6 +138,50 @@ class DatabaseTests(unittest.TestCase):
         result = rank_records({'peace':1}, self.db.all_records())
         self.assertEqual([r.name for r,s in result], ['Lepszy','Słabszy'])
         self.assertAlmostEqual(result[0][1], normalize_record_profile({'peace': .9})['peace'])
+
+    def test_rank_single_mood_regression_all_slider_levels(self):
+        for name, strength in [('Niski', .1), ('Średni', .5), ('Wysoki', .9)]:
+            self.db.save(name, 'https://example.com', {'peace': strength})
+        records = self.db.all_records()
+        baseline = rank_records({'peace': .1}, records)
+        self.assertEqual([r.name for r, _ in baseline], ['Wysoki', 'Średni', 'Niski'])
+        for step in range(1, 101):
+            self.assertEqual(rank_records({'peace': step / 100}, records), baseline)
+        for r, score in baseline:
+            self.assertEqual(score, r.comparison_moods['peace'])
+
+    def test_rank_multi_mood_proportional_and_changed_proportions(self):
+        self.db.save('Pokojowy', 'https://example.com/peace', {'peace': .9})
+        self.db.save('Radosny', 'https://example.com/joy', {'joy': .9})
+        records = self.db.all_records()
+        first = rank_records({'peace': .2, 'joy': .1}, records)
+        second = rank_records({'peace': .8, 'joy': .4}, records)
+        self.assertEqual(first, second)
+        self.assertEqual(first[0][0].name, 'Pokojowy')
+        changed = rank_records({'peace': .4, 'joy': .8}, records)
+        self.assertEqual(changed[0][0].name, 'Radosny')
+
+    def test_uniform_preferences_exact_tie_sorted_by_name_then_id(self):
+        self.db.save('B', 'https://example.com/b', {'peace': .8})
+        first = self.db.save('A', 'https://example.com/a1', {'joy': .6})
+        second = self.db.save('a', 'https://example.com/a2', {m.key: .50000000000001 for m in MOODS})
+        records = self.db.all_records()
+        for weight in (.01, .5, .9, 1):
+            result = rank_records({m.key: weight for m in MOODS}, records)
+            self.assertEqual([r.id for r, _ in result][:2], [first, second])
+            self.assertEqual([score for _, score in result], [.5, .5, .5])
+
+    def test_unannotated_records_excluded_without_sql_mutation(self):
+        empty_id = self.db.save('Bez ocen', 'https://example.com/empty', {})
+        records = self.db.all_records()
+        self.assertEqual(rank_records({'peace': .5}, records), [])
+        self.db.save('Oceniony', 'https://example.com/rated', {'joy': .1})
+        results = rank_records({'peace': .5}, self.db.all_records())
+        self.assertEqual([r.name for r, _ in results], ['Oceniony'])
+        self.assertEqual(len(self.db.all_records()), 2)
+        self.assertEqual(self.db.all_records()[0], records[0])
+        self.db.save('Bez ocen', 'https://example.com/empty', {'peace': .9}, empty_id)
+        self.assertEqual(len(rank_records({'peace': .5}, self.db.all_records())), 2)
 
     def test_normalization_changes_ranking_and_numeric_filter_without_mutating_sql(self):
         high_raw = {m.key: .8 for m in MOODS}
